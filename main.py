@@ -14,6 +14,7 @@ from utils.general_purpous import printList
 from vm import Vm
 
 
+
 @dataclass
 class CompiledProgram:
     """Everything each compiler phase produced, so callers (and tests) can look at any stage."""
