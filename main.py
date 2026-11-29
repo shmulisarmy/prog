@@ -80,7 +80,34 @@ def printLowered(compiled: CompiledProgram) -> None:
     printList(compiled.globals_.instructions, f"── globals  size={compiled.globals_.size}")
 
 
-if __name__ == "__main__":
-    compiled = compileProgram(parse_file("main.code"))
-    printLowered(compiled)
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+    import os
+
+    parser = argparse.ArgumentParser(prog="pineapple", description="Compile and run a .code program.")
+    parser.add_argument("file", nargs="?", default="main.code",
+                        help="source file to run (default: ./main.code)")
+    parser.add_argument("--dump", action="store_true",
+                        help="print the compiled bytecode before running")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {_version()}")
+    args = parser.parse_args(argv)
+
+    if not os.path.isfile(args.file):
+        parser.error(f"no such file: {args.file}")
+    compiled = compileProgram(parse_file(args.file))
+    if args.dump:
+        printLowered(compiled)
     Vm.fromProgram(compiled.linked).execute()
+    return 0
+
+
+def _version() -> str:
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        return version("pineapple")
+    except PackageNotFoundError:
+        return "dev"
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
