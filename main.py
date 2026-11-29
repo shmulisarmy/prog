@@ -6,13 +6,11 @@ from generate_bytecode import makeFunctionByteCode, makeStatementByteCode
 from instructions import Instruction
 from linking import LinkedProgram, link
 from lowering import CompilerContext, LoweredFunction, LoweredGlobals, lowerGlobals, lowerInstantiation
-from more_compiler_tools import assignFieldOffsets
 from parent_referencing import setUpParentPositioningWithinFunction
 from parser import parse_file
 from typeChecker import typeCheckFunction, typeCheckVariable
 from utils.general_purpous import printList
 from vm import Vm
-
 
 
 @dataclass
@@ -39,11 +37,11 @@ def compileProgram(program: Program) -> CompiledProgram:
     programScope = ScopeInfo(program)
     ctx = CompilerContext()
 
-    # Classes: field offsets
+    # Classes: no layout pass. Field offsets and sizes depend on type arguments, so they're
+    # worked out per concrete class type when lowering needs them (fieldOffset, getTypeSize).
     for symbol in program.symbols:
         if isinstance(symbol.defaultValue, ClassDef):
             symbol.defaultValue.parent_positioning = programScope
-            assignFieldOffsets(symbol.defaultValue)
 
     # Globals: type-check and generate IR for each global variable's initializer
     globalVariables: list[Variable] = [symbol for symbol in program.symbols

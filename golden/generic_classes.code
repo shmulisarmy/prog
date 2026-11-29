@@ -1,0 +1,30 @@
+void void
+
+Person class[Person] = class{
+    id int
+    age int
+}
+
+Box![Item] class[Box[Item]] = class{
+    first Item
+    second Item
+}
+
+secondOf![T] function[class[Box[T]], T] = function(box class[Box[T]]) T {
+    return box.second
+}
+
+main function[void] = function() void {
+    ints class[Box[int]] = Box![int](4, 5)
+    p class[Person] = Person(7, 40)
+    q class[Person] = Person(8, 50)
+    people class[Box[class[Person]]] = Box![class[Person]](p, q)
+    :printEntireStack
+    x int = ints.second
+    y int = secondOf![int](ints)
+    r class[Person] = secondOf![class[Person]](people)
+    :printEntireStack
+    age int = r.age
+    :printEntireStack
+    return void
+}

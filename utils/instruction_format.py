@@ -100,7 +100,7 @@ def fmt_value(value) -> str:
         label = MEM_KIND_LABEL.get(kind, kind)
         return style(f"{label}#{value.variableId}", *UNRESOLVED)
     if cls_name == "OffsetOfField":
-        return style(f"offsetof(.{value.field})", *UNRESOLVED)
+        return style("offsetof(", *UNRESOLVED) + fmt_type(value.clsType) + style(f".{value.field})", *UNRESOLVED)
     # Fallback: style() calls repr(value). If value's own __repr__ delegates back to
     # fmt_value (as many instruction-operand classes do), that would recurse forever,
     # so on re-entry for the same object render its fields directly instead.

@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, fields, is_dataclass, replace
 from typing import Any, Iterator
 
 from ast_ import AbsoluteFunctionKey, FunctionDef, ScopeInfo, Type, Variable
-from compilerTools import getTypeSize, makeTypeMap, substituteGenericTypes
+from compilerTools import fieldOffset, getTypeSize, makeTypeMap, substituteGenericTypes
 from instructions import Instruction, MemSlotOf, NonExecutableVariableInformation, OffsetOfField, PlaceHolderInstruction, PushFunctionDefReference, PushNumber
 from runtime_data_types import MemLocationKind, MemSlot
 from sizeOf import SizeOf
@@ -132,7 +132,7 @@ def resolvePlaceholders(instruction: Instruction, localSlots: dict[int, MemSlot]
             case SizeOf():
                 return getTypeSize(value.type_, value.scopeInfo)
             case OffsetOfField():
-                return value.cls.getField(value.field).compileTimeInfo_memSlot.memOffset
+                return fieldOffset(value.clsType, value.field, value.scopeInfo)   # clsType is concrete by now
             case _:
                 return value
     if not is_dataclass(instruction):

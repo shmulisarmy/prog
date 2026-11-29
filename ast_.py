@@ -24,22 +24,20 @@ class Program(Node):
 
 
 @dataclass
-class ClassDefCompilerData:
-    memSlotUpto: int = 0
-
-@dataclass
 class ClassDef(Node):
     fields: list['Variable']
     parent_positioning: ScopeInfo|None = None
-    compilerData: ClassDefCompilerData|None = None
     # The class's constructor, built once on first call (see resolveFunctionReferenceToDefinition).
     # It's the same for every call, so it's safe to keep on the node.
     constructor: 'FunctionDef|None' = field(default=None, repr=False, compare=False)
+    genericParams: list[str] = field(default_factory=list)
 
     def getField(self, name: str) -> Variable:
         for field in self.fields:
             if field.name == name:
                 return field
+
+        raise f"{field} is not a field of {self}"
 
 
 @dataclass
@@ -102,7 +100,6 @@ class Variable(Node):
     name: str
     type_: Type|None
     defaultValue: 'Expression|None' = None
-    compileTimeInfo_memSlot: MemSlot|None = None
     localId: None|int = None
 
 

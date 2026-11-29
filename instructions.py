@@ -1,6 +1,6 @@
 from dataclasses import field
 from source_range import Range
-from ast_ import ClassDef, Expression, FunctionDef, Type, Variable
+from ast_ import ClassDef, Expression, FunctionDef, ScopeInfo, Type, Variable
 from sizeOf import SizeOf
 from runtime_types import dataclass
 from typing import TypeAlias
@@ -114,8 +114,14 @@ class PlaceStackMemoryIntoMemslotOnStack:
 
 @dataclass
 class OffsetOfField:
-    cls: ClassDef
+    """Offset of `field` inside an instance of `clsType` (e.g. Box[T]), resolved during lowering.
+
+    It holds the class *type* rather than the ClassDef, so lowering's concretize step maps its type
+    arguments (Box[T] -> Box[int]) like any other type on an instruction before the offset is computed.
+    """
+    clsType: Type
     field: str
+    scopeInfo: ScopeInfo   # where to look the class name up; not walked by concretize
 
     def __repr__(self) -> str:
         return fmt_value(self)

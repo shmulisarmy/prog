@@ -163,8 +163,8 @@ class Parser:
             type_ = self.type()
             value = self.expression() if self.accept("=") else None
         if generic_params:
-            if not isinstance(value, FunctionDef):
-                self.error(f"Generic parameters are only supported on functions, but {name} is not a function",
+            if not isinstance(value, (FunctionDef, ClassDef)):
+                self.error(f"Generic parameters are only supported on functions and classes, but {name} is neither",
                            self.tokens[generic_params_start][1])
             value.genericParams = generic_params
         return self.located(Variable(name, type_, value), start)

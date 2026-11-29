@@ -21,8 +21,9 @@ addGeneric![Type] function[Type, Type, Type] = function(a Type, b Type) Type {
 }
 
 
-addGenericWrapper![WrapperType] function[WrapperType, WrapperType, WrapperType] = function(a WrapperType, b WrapperType) WrapperType {
+addGenericWrapper![WrapperType] function[WrapperType, WrapperType, WrapperType] = function(a WrapperType, b WrapperType, box class[Box[WrapperType]]) WrapperType {
     :printEntireStack
+    box2 class[Box[WrapperType]] = box
     heyYo WrapperType = addGeneric![WrapperType](a, a)
     return a + b
 }
@@ -31,16 +32,25 @@ addGenericWrapper![WrapperType] function[WrapperType, WrapperType, WrapperType] 
 
 
 
+Box![Item] class[Box[Item]] = class{
+    item1 Item
+    item2 Item
+}
+
+
 main function[void] = function() void {
     yep int = addGeneric![int](1, 2)
-    yeper int = addGenericWrapper![int](1, 2)
+    yeper int = addGenericWrapper![int](1, 2, Box![int](1, 2))
+    box1 class[Box[int]] = Box![int](1, 1)
+    person class[Person] = Person(1, 67, 23)
+    box2 class[Box[class[Person]]] = Box![class[Person]](person, person)
+    box2.item2 = Person(1, 2, 3)
     :printEntireStack
     a int = 1
     a = add(10, 20)
     :printEntireStack
     b int = a + 1
     :printEntireStack
-    person class[Person] = Person(1, 67, 23)
     a = person.age
     :printEntireStack
     return void

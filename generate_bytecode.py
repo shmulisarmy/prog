@@ -69,8 +69,6 @@ def makeStatementByteCode(statement: Statement, scopeInfo: ScopeInfo, isFromCons
     instructions: list[Instruction]|None
     match statement:
         case Variable(defaultValue=defaultValue):
-            if not isFromConstructor:
-                assert statement.compileTimeInfo_memSlot == None, f"this should be the first your making it"
             instructions: list[Instruction] = []
             # mem_slot = reserveVariableMemorySlot(statement, scopeInfo)
             statement.localId = reserveVariableLocalId(statement, scopeInfo)
@@ -147,10 +145,11 @@ def makeExpressionByteCode(expression: Expression, scopeInfo: ScopeInfo) -> list
             objectsType = getExpressionType(expression.object, scopeInfo)
             if objectsType.name == "pointer":
                 instructions = makeExpressionByteCode(expression.object, scopeInfo)
-                cls, clsScope = getClass(objectsType.subtypes[0].subtypes[0].name, scopeInfo)
+                clsType = objectsType.subtypes[0].subtypes[0]
+                cls, clsScope = getClass(clsType, scopeInfo)
                 field = cls.getField(expression.fieldName)
                 instructions.append(OffsetPointer(
-                    offset=OffsetOfField(cls, expression.fieldName),
+                    offset=OffsetOfField(clsType, expression.fieldName, scopeInfo),
                     newSize=SizeOf(field.type_, clsScope),
                     range=expression.range, created_at=current_line()
                 ))
@@ -161,10 +160,11 @@ def makeExpressionByteCode(expression: Expression, scopeInfo: ScopeInfo) -> list
                 return instructions
             assert objectsType.name == "class"
             instructions = makeExpressionByteCode(expression.object, scopeInfo)
-            cls, clsScope = getClass(objectsType.subtypes[0].name, objectsScope)
+            clsType = objectsType.subtypes[0]
+            cls, clsScope = getClass(clsType, objectsScope)
             field = cls.getField(expression.fieldName)
             putUnderDeref(instructions, OffsetPointer(
-                offset=OffsetOfField(cls, expression.fieldName),
+                offset=OffsetOfField(clsType, expression.fieldName, objectsScope),
                 newSize=SizeOf(field.type_, clsScope),
                 range=expression.range, created_at=current_line()
             ))
