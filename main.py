@@ -66,7 +66,7 @@ def compileProgram(program: Program) -> CompiledProgram:
         functionName, _ = key
         function, _ = resolveFunctionReferenceToDefinition(Ident(functionName), programScope)
         if function.compilerData.irInstructions is None:
-            stepOneFunctionCompilation(function, program)   # constructors get a fresh FunctionDef each lookup
+            stepOneFunctionCompilation(function, program)   # e.g. a class constructor, built on first call
         functions.append(lowerInstantiation(function, key, ctx))
 
     return CompiledProgram(program, ctx, functions, globals_, link(functions, globals_, mainId))

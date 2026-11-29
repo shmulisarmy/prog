@@ -32,6 +32,9 @@ class ClassDef(Node):
     fields: list['Variable']
     parent_positioning: ScopeInfo|None = None
     compilerData: ClassDefCompilerData|None = None
+    # The class's constructor, built once on first call (see resolveFunctionReferenceToDefinition).
+    # It's the same for every call, so it's safe to keep on the node.
+    constructor: 'FunctionDef|None' = field(default=None, repr=False, compare=False)
 
     def getField(self, name: str) -> Variable:
         for field in self.fields:

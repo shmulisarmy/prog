@@ -88,11 +88,10 @@ class Vm:
                         case MemLocationKind.global_:
                             self.stack.extend(self.stack[slot.memOffset:slot.memOffset+slot.size])
                         case MemLocationKind.NA:
-                            raise
+                            raise Exception(f"cannot load from a slot with no location kind: {slot}")
                 case DerefInstruction():
                     absoluteMemSlot = self.stack.pop()
                     assert isinstance(absoluteMemSlot, MemSlot), f"its {absoluteMemSlot}"
-                    print(f"{self.instructionPtr-1 = }")
                     assert instruction.size == absoluteMemSlot.size, f"{instruction.size} != {absoluteMemSlot.size}"
                     match absoluteMemSlot.memLocationKind:
                         case MemLocationKind.heap:
@@ -111,8 +110,7 @@ class Vm:
                         case MemLocationKind.global_:
                             self.stack.append(MemSlot(memSlot.memOffset, MemLocationKind.AbsoluteStackPosition, memSlot.size))
                         case _:
-                            print(f"{memSlot.memLocationKind =}")
-                            raise
+                            raise Exception(f"we dont handle {memSlot.memLocationKind} yet")
 
                 case JumpIfZero(jumpBy):
                     if self.stack.pop() == 0:
@@ -130,7 +128,7 @@ class Vm:
                             self.stack[start:start + slot.size] = self.stack[source:]
                             del self.stack[source:]
                         case _:
-                            raise f"we dont handle {slot.memLocationKind} yet"
+                            raise Exception(f"we dont handle {slot.memLocationKind} yet")
                 case PlaceStackMemoryIntoMemslotOnStack(size):
                     memslot = self.stack.pop()
                     assert isinstance(memslot, MemSlot)

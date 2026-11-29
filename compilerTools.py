@@ -204,9 +204,12 @@ def resolveFunctionReferenceToDefinition(functionReference: Expression, scopeInf
     )
     if isinstance(var_.defaultValue, ClassDef):
         cls = var_.defaultValue
-        functionDef = FunctionDef(params=deepcopy(cls.fields), ReturnType=Type("class", [Type(var_.name)]), body=Block([
-            ClassReturn(range=functionReference.range, created_at=current_line())
-        ]), parent_positioning=cls.parent_positioning, isConstructor=True)
+        if cls.constructor is None:
+            # built once and reused, so its IR is generated once like any other function's
+            cls.constructor = FunctionDef(params=deepcopy(cls.fields), ReturnType=Type("class", [Type(var_.name)]), body=Block([
+                ClassReturn(range=cls.range, created_at=current_line())
+            ]), parent_positioning=cls.parent_positioning, isConstructor=True)
+        functionDef = cls.constructor
     else:
         functionDef = var_.defaultValue
     assert isinstance(functionDef, FunctionDef), (
