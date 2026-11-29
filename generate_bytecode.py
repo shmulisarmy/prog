@@ -6,7 +6,7 @@ from typing import TypeAlias
 from ast_ import Assignment, Block, ClassDef, ClassReturn, Deref, Expression, FieldAccess, FunctionCall, FunctionDef, Ident, IfStatement, New, Number, Operation, Pointer, Program, ReturnStmt, ScopeInfo, Statement, Type, Variable
 from builtInFunctions import BuiltInFunction
 from compilerTools import getClass, getExpressionType, getVariable, makeTypeMap, resolveFunctionReferenceToDefinition, substituteGenericTypes
-from instructions import Allocate, MemSlotOf, NonExecutableVariableInformation, OffsetPointer, BinaryOperation, CallFunctionWithParamStackSize, DerefInstruction, Instruction, JumpIfZero, PlaceAbsoluteMemSlotOnStack, PlaceHolderInstruction, PlaceStackMemoryIntoMemslotOnStack, PlaceStackMemoryIntoSlot, PushFunctionDefReference, PushNumber, ReturnInstruction, OffsetOfField
+from instructions import Allocate, AllocateArray, MemSlotOf, NonExecutableVariableInformation, OffsetPointer, BinaryOperation, CallFunctionWithParamStackSize, DerefInstruction, Instruction, JumpIfZero, PlaceAbsoluteMemSlotOnStack, PlaceHolderInstruction, PlaceStackMemoryIntoMemslotOnStack, PlaceStackMemoryIntoSlot, PushFunctionDefReference, PushNumber, ReturnInstruction, OffsetOfField
 from runtime_data_types import MemLocationKind, MemSlot
 
 
@@ -65,6 +65,43 @@ def memLocationKindOf(declaringScope: ScopeInfo) -> MemLocationKind:
 #     raise
 
 
+INTRINSIC_PREFIX = "intrinsic_"
+
+
+def enclosingFunction(scopeInfo: ScopeInfo) -> FunctionDef:
+    current = scopeInfo
+    while isinstance(current.scope, Block):
+        current = current.scope.parent_positioning
+    assert isinstance(current.scope, FunctionDef), "intrinsics can only be used inside a function body"
+    return current.scope
+
+
+def makeIntrinsicByteCode(statement: BuiltInFunction, scopeInfo: ScopeInfo) -> list[Instruction]:
+    """Expand `:intrinsic_<name>` into compiler-written instructions for the enclosing function.
+
+    The function itself is ordinary source: its signature is type-checked and its generic params are
+    instantiated like any other function's. Only this one statement is supplied by the compiler,
+    using the enclosing function's params and generic params.
+    """
+    name = statement.name[len(INTRINSIC_PREFIX):]
+    function = enclosingFunction(scopeInfo)
+    at = dict(range=statement.range, created_at=current_line())
+    match name:
+        case "malloc":
+            # malloc![T] function[int, pointer[T]] = function(elementCount int) pointer[T] { :intrinsic_malloc }
+            assert len(function.genericParams) == 1 and len(function.params) == 1, (
+                "intrinsic_malloc must be the body of a function with one generic param and one int param, "
+                "e.g. malloc![T] function[int, pointer[T]] = function(elementCount int) pointer[T]"
+            )
+            elementCount = function.params[0]
+            elementType = Type(function.genericParams[0])
+            return (makeExpressionByteCode(Ident(elementCount.name, range=statement.range), scopeInfo)
+                    + [AllocateArray(SizeOf(elementType, scopeInfo), **at),
+                       ReturnInstruction(SizeOf(function.ReturnType, scopeInfo), **at)])
+        case _:
+            raise NameError(f"unknown intrinsic {statement.name!r}")
+
+
 def makeStatementByteCode(statement: Statement, scopeInfo: ScopeInfo, isFromConstructor=False) -> list[Instruction]:
     instructions: list[Instruction]|None
     match statement:
@@ -79,6 +116,8 @@ def makeStatementByteCode(statement: Statement, scopeInfo: ScopeInfo, isFromCons
             return instructions
         case FunctionCall():
             return makeExpressionByteCode(statement, scopeInfo)
+        case BuiltInFunction(name=name) if name.startswith(INTRINSIC_PREFIX):
+            return makeIntrinsicByteCode(statement, scopeInfo)
         case BuiltInFunction():
             return [BuiltInFunction(statement.name, range=statement.range, created_at=current_line())]
         case ReturnStmt(expression):
@@ -181,8 +220,10 @@ def makeExpressionByteCode(expression: Expression, scopeInfo: ScopeInfo) -> list
             return [PushNumber(number, range=expression.range, created_at=current_line())]
         case Deref():
             instructions = makeExpressionByteCode(expression.pointer, scopeInfo)
-            type_ = getExpressionType(expression.pointer, scopeInfo)
-            instructions.append(DerefInstruction(SizeOf(type_, scopeInfo), range=expression.range, created_at=current_line()))
+            pointerType = getExpressionType(expression.pointer, scopeInfo)
+            assert pointerType.name == "pointer", f"cannot dereference a {pointerType}"
+            # read one pointee, not one pointer: *p for pointer[class[Person]] reads a whole Person
+            instructions.append(DerefInstruction(SizeOf(pointerType.subtypes[0], scopeInfo), range=expression.range, created_at=current_line()))
             return instructions
         case New():
             instructions = makeExpressionByteCode(expression.expression, scopeInfo)

@@ -195,6 +195,21 @@ class Allocate:
 
 
 @dataclass
+class AllocateArray:
+    """Pop an element count, allocate room for that many elements on the heap, push a pointer.
+
+    The pushed pointer points at the first element (its size is one element), so dereferencing a
+    pointer[T] from malloc![T](n) reads exactly one T.
+    """
+    range: Range = field(kw_only=True, compare=False)
+    created_at: str = field(kw_only=True, compare=False)
+    elementSize: int|SizeOf
+
+    def __repr__(self) -> str:
+        return fmt_instruction(self, HEAP, arg("elementSize", self.elementSize))
+
+
+@dataclass
 class Dup:
     range: Range = field(kw_only=True, compare=False)
     created_at: str = field(kw_only=True, compare=False)
@@ -204,4 +219,4 @@ class Dup:
         return fmt_instruction(self, PUSH)
 
 
-Instruction: TypeAlias = PushNumber | BinaryOperation|CallFunctionWithParamStackSize|ReturnInstruction|PlaceStackMemoryIntoSlot|LoadMemoryFromSlot|ClassReturn|BuiltInFunction|PlaceAbsoluteMemSlotOnStack|DerefInstruction|PlaceStackMemoryIntoMemslotOnStack|OffsetPointer|Allocate|Dup|JumpIfZero|PlaceHolderInstruction|NonExecutableVariableInformation
+Instruction: TypeAlias = PushNumber | BinaryOperation|CallFunctionWithParamStackSize|ReturnInstruction|PlaceStackMemoryIntoSlot|LoadMemoryFromSlot|ClassReturn|BuiltInFunction|PlaceAbsoluteMemSlotOnStack|DerefInstruction|PlaceStackMemoryIntoMemslotOnStack|OffsetPointer|Allocate|AllocateArray|Dup|JumpIfZero|PlaceHolderInstruction|NonExecutableVariableInformation

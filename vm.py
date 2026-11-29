@@ -6,7 +6,7 @@ import operator
 from ast_ import ClassReturn
 from builtInFunctions import BuiltInFunction, builtInFunctions
 from heap import Heap
-from instructions import Allocate, Dup, OffsetPointer, BinaryOperation, CallFunctionWithParamStackSize, DerefInstruction, Instruction, JumpIfZero, LoadMemoryFromSlot, PlaceAbsoluteMemSlotOnStack, PlaceHolderInstruction, PlaceStackMemoryIntoMemslotOnStack, PlaceStackMemoryIntoSlot, PushNumber, ReturnInstruction
+from instructions import Allocate, AllocateArray, Dup, OffsetPointer, BinaryOperation, CallFunctionWithParamStackSize, DerefInstruction, Instruction, JumpIfZero, LoadMemoryFromSlot, PlaceAbsoluteMemSlotOnStack, PlaceHolderInstruction, PlaceStackMemoryIntoMemslotOnStack, PlaceStackMemoryIntoSlot, PushNumber, ReturnInstruction
 from runtime_data_types import MemLocationKind, MemSlot
 from typing import TYPE_CHECKING
 
@@ -161,6 +161,13 @@ class Vm:
                 case Allocate(size):
                     memSlot = self.heap.allocate(size)
                     self.stack.append(memSlot)
+                case AllocateArray(elementSize=elementSize):
+                    elementCount = self.stack.pop()
+                    if type(elementCount) is not int or elementCount <= 0:
+                        raise ValueError(f"malloc needs a positive element count, got {elementCount!r}")
+                    allocation = self.heap.allocate(elementCount * elementSize)
+                    # point at the first element, not the whole allocation
+                    self.stack.append(MemSlot(allocation.memOffset, MemLocationKind.heap, elementSize))
                 case BinaryOperation(op):
 
                     if op not in OPERATIONS:
