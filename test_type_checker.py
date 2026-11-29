@@ -20,9 +20,9 @@ class TypeCheckerDiagnosticsTest(unittest.TestCase):
         ]))
         function.parent_positioning = scope
         cases = [
-            (lambda: typeCheckExpression(FunctionCall(Ident("add"), [Number(1)] * 4), scope),
+            (lambda: typeCheckExpression(FunctionCall(Ident("add"), (Number(1),) * 4), scope),
              "Function add: expected 2 arguments, got 4; parameters: a: int, b: int"),
-            (lambda: typeCheckExpression(FunctionCall(Ident("add"), [Number(1), String("x")]), scope),
+            (lambda: typeCheckExpression(FunctionCall(Ident("add"), (Number(1), String("x"))), scope),
              "Function add, argument 2 (b): expected int, got string"),
             (lambda: typeCheckVariable(Variable("x", integer, String("x")), scope),
              "Variable 'x': expected int, got string"),
@@ -30,7 +30,7 @@ class TypeCheckerDiagnosticsTest(unittest.TestCase):
              "Return type mismatch: expected int, got string"),
             (lambda: getExpressionType(Operation("+", Number(1), String("x")), scope),
              "Operator + requires matching operand types: left is int, right is string"),
-            (lambda: typeCheckExpression(FunctionCall(Ident("missing"), []), scope),
+            (lambda: typeCheckExpression(FunctionCall(Ident("missing"), ()), scope),
              "Unknown variable missing"),
             (lambda: typeCheckExpression(FunctionCall(Ident("value"), []), scope),
              "Cannot call value: expected a function, got variable of type int"),

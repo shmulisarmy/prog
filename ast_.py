@@ -1,12 +1,13 @@
 from dataclasses import field
 from runtime_types import dataclass
-from typing import TYPE_CHECKING, TypeAlias
+from typing import TYPE_CHECKING, Iterable, TypeAlias
 from source_range import Node, Position, Range
 
 from builtInFunctions import BuiltInFunction
 from runtime_data_types import MemLocationKind, MemSlot
 from classReturn import ClassReturn
 import utils
+from utils.general_purpous import green
 
 
 
@@ -17,7 +18,8 @@ if TYPE_CHECKING:
 
 @dataclass
 class Program(Node):
-    symbols: list[Variable]
+    symbols: list['Variable']
+    LocalVariableIdUpTo: int = 1
 
 
 
@@ -27,7 +29,7 @@ class ClassDefCompilerData:
 
 @dataclass
 class ClassDef(Node):
-    fields: list[Variable]
+    fields: list['Variable']
     parent_positioning: ScopeInfo|None = None
     compilerData: ClassDefCompilerData|None = None
 
@@ -50,28 +52,28 @@ class String(Node):
 @dataclass
 class Operation(Node):
     op: str
-    left:Expression
-    right:Expression
+    left:'Expression'
+    right:'Expression'
 
 
 @dataclass
 class FunctionCall(Node):
-    functionReference: Expression
-    args: list[Expression]
-    genericArgs: list[Type]
+    functionReference: 'Expression'
+    args: tuple['Expression', ...]
+    genericArgs: tuple['Type', ...] = ()
 
 
 @dataclass
 class FieldAccess(Node):
-    object: Expression
+    object: 'Expression'
     fieldName: str
 
 
 @dataclass
 class IfStatement(Node):
-    expression: Expression
-    then: Block
-    else_: Block|None = None
+    expression: 'Expression'
+    then: 'Block'
+    else_: 'Block|None' = None
 @dataclass
 class Ident(Node):
     name: str
@@ -79,31 +81,32 @@ class Ident(Node):
 
 @dataclass
 class Pointer(Node):
-    pointsTo: Expression
+    pointsTo: 'Expression'
 
 
 @dataclass
 class Deref(Node):
-    pointer: Expression
+    pointer: 'Expression'
 
 
 @dataclass
 class New(Node):
-    expression: Expression
+    expression: 'Expression'
 
 
 @dataclass
 class Variable(Node):
     name: str
     type_: Type|None
-    defaultValue: Expression|None = None
+    defaultValue: 'Expression|None' = None
     compileTimeInfo_memSlot: MemSlot|None = None
+    localId: None|int = None
 
 
 @dataclass
 class Assignment(Node):
-    left: Expression    
-    right: Expression 
+    left: 'Expression'    
+    right: 'Expression' 
 
 
 
@@ -111,45 +114,57 @@ class Assignment(Node):
 @dataclass
 class Type(Node):
     name: str
-    subtypes: list[Type] = field(default_factory=list)
+    subtypes: Iterable['Type'] = field(default_factory=list)
 
-
+ 
+    def __repr__(self) -> str:
+        return self.__str__()
     def __str__(self) -> str:
         if not self.subtypes:
-            return utils.green(self.name) 
-        return f"{utils.green(self.name)}[{', '.join(map(str, self.subtypes))}]"
+            return green(self.name) 
+        return f"{green(self.name)}[{', '.join(map(str, self.subtypes))}]"
+
+    # Needed so a tuple of types can key FunctionDef.instanciations. Matches __eq__: range is ignored.
+    def __hash__(self) -> int:
+        return hash((self.name, tuple(self.subtypes)))
 
 
+
+FunctionName: TypeAlias = str
+# Identifies one concrete instantiation of a function: its name plus the
+# concrete type arguments it was instantiated with (empty for non-generic
+# functions). Each distinct key gets its own compiled body, e.g.
+#   ("swap", (Int, Bool)) and ("swap", (Int, Int)) are separate instantiations.
+AbsoluteFunctionKey: TypeAlias = tuple[FunctionName, tuple[Type, ...]]
 
 
 @dataclass
 class CompilerData:
-    functionRuntimeId: int|None = None
     memSlotUpto = 0
     irInstructions: list|None = None
 @dataclass
 class FunctionDef(Node):
     params: list[Variable]
     ReturnType: Type
-    body: Block
-    parent_positioning: ScopeInfo|None = None
+    body: 'Block'
+    parent_positioning: 'ScopeInfo|None' = None
     compilerData: CompilerData = field(default_factory=lambda:CompilerData())
     genericParams: list[str] = field(default_factory=list)
-    instanciations: dict[list[Type], int|None] = field(default_factory=dict) #example: key: [int,int], value: 1 (runtime ready function id)
     type_map: dict[str, Type]|None = None
     isConstructor: bool = False
+    LocalVariableIdUpTo: int = 1
     
 
 
 @dataclass
 class Block(Node):
-    statements: list[Statement]
-    parent_positioning: ScopeInfo|None = None
+    statements: list['Statement']
+    parent_positioning: 'ScopeInfo|None' = None
 
 
 @dataclass
 class ReturnStmt(Node):
-    value: Expression
+    value: 'Expression'
 
 
 

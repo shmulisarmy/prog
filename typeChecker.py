@@ -1,8 +1,9 @@
 from typeguard import typechecked as typecheck
 
 from ast_ import Assignment, Block, Expression, FunctionCall, FunctionDef, ScopeInfo, Type, Variable
-from compilerTools import getExpressionType, iterReturnStmts, resolveFunctionReferenceToDefinition
-import utils
+from compilerTools import getExpressionType, iterReturnStmts, makeCallTypeMap, resolveFunctionReferenceToDefinition, substituteGenericTypes
+from source_range import at
+from utils.general_purpous import *
 
 
 @typecheck
@@ -13,19 +14,22 @@ def typeCheckExpression(expression: Expression, scopeInfo: ScopeInfo):
             functionType = getExpressionType(func, func.parent_positioning)
             assert isinstance(functionType, Type), (
                 f"Function {expression.functionReference!r}: expected a function type, "
-                f"got {functionType!r}"
+                f"got {functionType!r}{at(expression)}"
             )
-            functionName = utils.cyan(expression.functionReference.name)
+            functionName = cyan(expression.functionReference.name)
             assert len(func.params) == len(expression.args), (
-                f"Function {functionName}: expected {utils.green(len(func.params))} arguments, "
-                f"got {utils.red(len(expression.args))}; "
+                f"Function {functionName}: expected {green(len(func.params))} arguments, "
+                f"got {red(len(expression.args))}; "
                 f"parameters: {', '.join(f'{p.name}: {p.type_}' for p in func.params) or '(none)'}"
+                f"{at(expression)}"
             )
+            typeMap = makeCallTypeMap(func, expression)
             for i, (arg, param) in enumerate(zip(expression.args, func.params), start=1):
                 actual_type = getExpressionType(arg, scopeInfo)
-                assert param.type_ == actual_type, (
-                    f"Function {functionName}, argument {i} ({utils.cyan(param.name)}): "
-                    f"expected {param.type_}, got {actual_type} for value {arg!r}"
+                expected_type = substituteGenericTypes(param.type_, typeMap)
+                assert expected_type == actual_type, (
+                    f"Function {functionName}, argument {i} ({cyan(param.name)}): "
+                    f"expected {expected_type}, got {actual_type} for value {arg!r}{at(arg)}"
                 )
 
 
@@ -35,8 +39,8 @@ def typeCheckVariable(variable: Variable, scopeInfo: ScopeInfo):
         return
     actual_type = getExpressionType(variable.defaultValue, scopeInfo)
     assert actual_type == variable.type_, (
-        f"Variable {variable.name!r}: expected {utils.green(variable.type_)}, "
-        f"got {utils.green(actual_type)} for value {variable.defaultValue!r}"
+        f"Variable {variable.name!r}: expected {green(variable.type_)}, "
+        f"got {green(actual_type)} for value {variable.defaultValue!r}{at(variable.defaultValue)}"
     )
     typeCheckExpression(variable.defaultValue, scopeInfo)
 
@@ -49,8 +53,8 @@ def typeCheckFunction(function: FunctionDef):
     for (stmt, scopeInfo) in iterReturnStmts(function.body):
         actual_type = getExpressionType(stmt.value, scopeInfo)
         assert actual_type == function.ReturnType, (
-            f"Return type mismatch: expected {utils.green(function.ReturnType)}, "
-            f"got {utils.green(actual_type)} for expression {stmt.value!r}"
+            f"Return type mismatch: expected {green(function.ReturnType)}, "
+            f"got {green(actual_type)} for expression {stmt.value!r}{at(stmt.value)}"
         )
 
 

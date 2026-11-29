@@ -1,10 +1,10 @@
 from current_line import current_line
 from copy import deepcopy
 from os import name
-from typing import Generator
+from typing import Generator, Iterable
 
 from typeguard import typechecked as typecheck
-from runtime_data import FunctionDefinitionsToTurnIntoInstructions
+from runtime_data import FunctionInstanciationsToTurnIntoInstructions
 import utils
 
 from ast_ import (
@@ -28,6 +28,7 @@ from ast_ import (
     Type,
     Variable,
 )
+from utils.general_purpous import cyan
 
 
 @typecheck
@@ -50,7 +51,7 @@ def getVariable(ident: Ident, scopeInfo: ScopeInfo|None) -> tuple[Variable, Scop
                     case Variable(name):
                         if name == ident.name:
                             return (stmt, scopeInfo)
-            raise NameError(f"Unknown variable {utils.cyan(ident.name)}")
+            raise NameError(f"Unknown variable {cyan(ident.name)}")
     return getVariable(ident, scopeInfo.scope.parent_positioning)
 
 
@@ -65,6 +66,17 @@ def getClass(name: str, scopeInfo: ScopeInfo) -> tuple[ClassDef, ScopeInfo]:
 @typecheck
 def getExpressionSize(expression: Expression, scopeInfo: ScopeInfo):
     return getTypeSize(getExpressionType(expression, scopeInfo), scopeInfo)
+
+
+@typecheck
+def GetThingThatTypeAliasesTo(type: Type, scopeInfo: ScopeInfo) -> tuple[Type, ScopeInfo]:
+    print(f"{type = }")
+    current = scopeInfo
+    while isinstance(current.scope, Block):
+        current = current.scope.parent_positioning
+    assert isinstance(current.scope, FunctionDef), f"{current.scope = }"
+    return current.scope.type_map[type.name], current
+
 @typecheck
 def getTypeSize(type: Type, scopeInfo: ScopeInfo):
     match type:
@@ -77,15 +89,42 @@ def getTypeSize(type: Type, scopeInfo: ScopeInfo):
         case Type("function", subtypes):
             return sum(map(lambda type_: getTypeSize(type_, scopeInfo), subtypes[:-1]))
         case Type("class", subtypes):
-            clsVar, clsesScope = getVariable(Ident(type.subtypes[0].name ), scopeInfo)
-            cls = clsVar.defaultValue
-            assert isinstance(cls, ClassDef)
+            cls, clsesScope = getClass(type.subtypes[0].name, scopeInfo)
             total = 0
             for field in cls.fields:
                 total+=getTypeSize(field.type_, clsesScope)
             return total
         case _:
+            # must to a generic arg
+            newType, aliasedToScope = GetThingThatTypeAliasesTo(type, scopeInfo)
+            return getTypeSize(newType, aliasedToScope)
             raise TypeError(f"Cannot determine storage size for type {type}")
+
+def substituteGenericTypes(type: Type, typeMap: dict[str, Type]) -> Type:
+    """Replace generic parameter names with their arguments, at any nesting depth: pointer[T] -> pointer[int]."""
+    if type.name in typeMap:
+        return typeMap[type.name]
+    return Type(type.name, [substituteGenericTypes(subtype, typeMap) for subtype in type.subtypes], range=type.range)
+
+
+
+
+def makeTypeMap(instanciation: Iterable[Type], genericParams: Iterable[str]):
+    type_map = {}
+    for genericArg, genericParam in zip(instanciation, genericParams):
+        type_map[genericParam] = genericArg
+    return type_map
+
+
+def makeCallTypeMap(functionDef: FunctionDef, call: FunctionCall) -> dict[str, Type]:
+    """Map the function's generic parameter names to this call's generic arguments (empty if not generic)."""
+    assert len(call.genericArgs) == len(functionDef.genericParams), (
+        f"Function {cyan(call.functionReference.name)}: expected "
+        f"{len(functionDef.genericParams)} generic arguments ({', '.join(functionDef.genericParams) or 'none'}), "
+        f"got {len(call.genericArgs)}"
+    )
+    return dict(zip(functionDef.genericParams, call.genericArgs))
+
 
 @typecheck
 def isPointingToClass(functionReference: Expression, scopeInfo: ScopeInfo):
@@ -142,7 +181,7 @@ def getExpressionType(expression: Expression, scopeInfo: ScopeInfo) -> Type:
                 # cls = var_.defaultValue
 
             functionDef, _ = resolveFunctionReferenceToDefinition(expression.functionReference, scopeInfo)
-            return functionDef.ReturnType
+            return substituteGenericTypes(functionDef.ReturnType, makeCallTypeMap(functionDef, expression))
 
         case _:
             raise TypeError(f"Cannot determine type of expression {expression!r}")
@@ -161,6 +200,7 @@ def iterReturnStmts(block: Block) -> Generator[tuple[ReturnStmt, ScopeInfo]]:
 
 
 #####
+@typecheck
 def resolveFunctionReferenceToDefinition(functionReference: Expression, scopeInfo: ScopeInfo) -> tuple[FunctionDef, ScopeInfo]:
     assert isinstance(functionReference, Ident), (
         f"Function call requires a named function, got {functionReference!r}"
@@ -178,7 +218,6 @@ def resolveFunctionReferenceToDefinition(functionReference: Expression, scopeInf
         functionDef = FunctionDef(params=deepcopy(cls.fields), ReturnType=Type("class", [Type(var_.name)]), body=Block([
             ClassReturn(range=functionReference.range, created_at=current_line())
         ]), parent_positioning=cls.parent_positioning, isConstructor=True)
-        FunctionDefinitionsToTurnIntoInstructions.append(functionDef)
     else:
         functionDef = var_.defaultValue
     assert isinstance(functionDef, FunctionDef), (

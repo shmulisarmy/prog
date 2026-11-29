@@ -2,7 +2,7 @@
 
 from dataclasses import field
 from runtime_types import dataclass
-from utils import blue
+from utils.general_purpous import blue
 
 
 @dataclass
@@ -30,3 +30,9 @@ class Range:
 class Node:
     # Compiler-created nodes may not have a source location.
     range: Range | None = field(default=None, kw_only=True, compare=False)
+
+
+def at(node: "Node | None") -> str:
+    """Location suffix for error messages, e.g. ' at main.code:3:5-3.12' (clickable in VS Code)."""
+    location = getattr(node, "range", None)
+    return f" at {location!r}" if location is not None else ""

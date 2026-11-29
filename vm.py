@@ -6,7 +6,7 @@ import operator
 from ast_ import ClassReturn
 from builtInFunctions import BuiltInFunction, builtInFunctions
 from heap import Heap
-from instructions import Allocate, Dup, OffsetPointer, BinaryOperation, CallFunctionWithParamStackSize, DerefInstruction, Instruction, JumpIfZero, LoadMemoryFromSlot, PlaceAbsoluteMemSlotOnStack, PlaceStackMemoryIntoMemslotOnStack, PlaceStackMemoryIntoSlot, PushNumber, ReturnInstruction
+from instructions import Allocate, Dup, NonExecutableVariableInformation, OffsetPointer, BinaryOperation, CallFunctionWithParamStackSize, DerefInstruction, Instruction, JumpIfZero, LoadMemoryFromSlot, PlaceAbsoluteMemSlotOnStack, PlaceHolderInstruction, PlaceStackMemoryIntoMemslotOnStack, PlaceStackMemoryIntoSlot, PushNumber, ReturnInstruction
 from runtime_data import FunctionInstructionStartLocations, functionInstructions, FunctionStackBumpSize
 from runtime_data_types import MemLocationKind, MemSlot
 
@@ -43,8 +43,12 @@ class Vm:
             assert self.instructionPtr != None
             instruction = self.instructions[self.instructionPtr]
             self.instructionPtr+=1
-            print(f"{instruction.range}")
+            # print(f"{instruction.range}")
             match instruction:
+                case PlaceHolderInstruction():
+                    pass
+                case NonExecutableVariableInformation():
+                    pass #its just information, really i have to put more work into making sure that these get replaced with PlaceHolderInstruction
                 case PushNumber(value):
                     self.stack.append(value)
                 case ReturnInstruction():
@@ -75,6 +79,7 @@ class Vm:
                 case DerefInstruction():
                     absoluteMemSlot = self.stack.pop()
                     assert isinstance(absoluteMemSlot, MemSlot), f"its {absoluteMemSlot}"
+                    print(f"{self.instructionPtr-1 = }")
                     assert instruction.size == absoluteMemSlot.size, f"{instruction.size} != {absoluteMemSlot.size}"
                     match absoluteMemSlot.memLocationKind:
                         case MemLocationKind.heap:

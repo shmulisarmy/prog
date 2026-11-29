@@ -19,6 +19,21 @@ class ParserTest(unittest.TestCase):
             Variable("p", None, New(Operation("+", Number(1), Number(2)))),
         ]))
 
+    def test_generics(self):
+        program = parse("identity![T] function[T, T] = function(item T) T { return item }")
+        self.assertEqual(program.symbols[0].defaultValue.genericParams, ["T"])
+        self.assertEqual(parse("pair![A, B] := function() void { }").symbols[0].defaultValue.genericParams, ["A", "B"])
+        self.assertEqual(parse("n int = identity![int](10)"), Program([
+            Variable("n", Type("int"), FunctionCall(Ident("identity"), (Number(10),), (Type("int"),))),
+        ]))
+        self.assertEqual(parse("p := first![class[Person], pointer[int]](a)").symbols[0].defaultValue.genericArgs,
+                         (Type("class", [Type("Person")]), Type("pointer", [Type("int")])))
+        self.assertEqual(parse("n := add(1)").symbols[0].defaultValue.genericArgs, ())
+        with self.assertRaises(SyntaxError):
+            parse("x![T] int = 1")
+        with self.assertRaises(SyntaxError):
+            parse("n := identity![int]")
+
     def test_pointer_expression(self):
         expected = Variable("ap", Type("pointer", [Type("int")]), Pointer(pointsTo=Ident("a")))
         self.assertEqual(parse("ap pointer[int] = &a"), Program([expected]))
@@ -82,10 +97,10 @@ class ParserTest(unittest.TestCase):
             Variable("n", Type("int"), Operation("+", FieldAccess(Ident("person"), "age"), Number(1))),
         ]))
         self.assertEqual(parse("n := getPerson().parent.age"), Program([
-            Variable("n", None, FieldAccess(FieldAccess(FunctionCall(Ident("getPerson"), []), "parent"), "age")),
+            Variable("n", None, FieldAccess(FieldAccess(FunctionCall(Ident("getPerson"), ()), "parent"), "age")),
         ]))
         self.assertEqual(parse("n := person.getAge()"), Program([
-            Variable("n", None, FunctionCall(FieldAccess(Ident("person"), "getAge"), [])),
+            Variable("n", None, FunctionCall(FieldAccess(Ident("person"), "getAge"), ())),
         ]))
         for source in ("n := person.", "n := person.123", "n := person..age"):
             with self.subTest(source=source), self.assertRaises(SyntaxError):
@@ -120,8 +135,8 @@ class ParserTest(unittest.TestCase):
             [Variable("n", Type("int"))], Type("int"), Block([
                 IfStatement(Operation("<", Ident("n"), Number(3)), Block([ReturnStmt(Ident("n"))])),
                 ReturnStmt(Operation("+",
-                    FunctionCall(Ident("fib"), [Operation("-", Ident("n"), Number(1))]),
-                    FunctionCall(Ident("fib"), [Operation("-", Ident("n"), Number(2))]))),
+                    FunctionCall(Ident("fib"), (Operation("-", Ident("n"), Number(1)),)),
+                    FunctionCall(Ident("fib"), (Operation("-", Ident("n"), Number(2)),)))),
             ])))
 
     def test_precedence_calls_and_blocks(self):
@@ -138,8 +153,8 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(statements[0].defaultValue, Operation("-",
             Operation("-", Number(20), Number(6)), Operation("*", Number(2), Number(3))))
         self.assertIsInstance(statements[1], Block)
-        self.assertEqual(statements[2], FunctionCall(Ident("printNumber"), [
-            FunctionCall(Ident("add"), [Ident("a"), Operation("-", Number(0), Number(2))])]))
+        self.assertEqual(statements[2], FunctionCall(Ident("printNumber"), (
+            FunctionCall(Ident("add"), (Ident("a"), Operation("-", Number(0), Number(2)))),)))
         self.assertEqual(statements[3].else_, Block([ReturnStmt(Ident("void"))]))
 
     def test_invalid_syntax(self):

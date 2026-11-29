@@ -13,7 +13,7 @@ from ast_ import (
 from builtInFunctions import BuiltInFunction
 
 
-_TOKEN = re.compile(r"[ \t\r]+|\#[^\n]*|\n|[A-Za-z_][A-Za-z_0-9]*|[0-9]+|:=|//|[.&+*/%<>=(),\[\]{};:\-]")
+_TOKEN = re.compile(r"[ \t\r]+|\#[^\n]*|\n|[A-Za-z_][A-Za-z_0-9]*|[0-9]+|:=|//|[.&+*/%<>=(),\[\]{};:!\-]")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z_0-9]*\Z")
 _PRECEDENCE = {"<": 1, ">": 1, "+": 2, "-": 2, "*": 3, "/": 3, "//": 3, "%": 3}
 
@@ -135,17 +135,38 @@ class Parser:
                 self.newlines()
         return self.located(Type(name, subtypes), start)
 
+    def generic_list(self, item):
+        """Parse the bracketed list after '!': name![T, U] or call![int, int](...)."""
+        self.expect("[")
+        items = []
+        self.newlines()
+        while not self.accept("]"):
+            items.append(item())
+            self.newlines()
+            if not self.accept(","):
+                self.expect("]")
+                break
+            self.newlines()
+        return items
+
     def variable(self):
         start = self.position
         name = self.name()
+        generic_params_start = self.position
+        generic_params = self.generic_list(self.name) if self.accept("!") else []
         if self.accept(":="):
             value = self.expression()
             type_ = None
             if isinstance(value, ClassDef):
                 type_ = Type("class", range=value.range)
-            return self.located(Variable(name, type_, value), start)
-        type_ = self.type()
-        value = self.expression() if self.accept("=") else None
+        else:
+            type_ = self.type()
+            value = self.expression() if self.accept("=") else None
+        if generic_params:
+            if not isinstance(value, FunctionDef):
+                self.error(f"Generic parameters are only supported on functions, but {name} is not a function",
+                           self.tokens[generic_params_start][1])
+            value.genericParams = generic_params
         return self.located(Variable(name, type_, value), start)
 
     def block(self):
@@ -250,10 +271,11 @@ class Parser:
         else:
             value = Ident(self.name())
         value = self.located(value, start)
-        while self.token in (".", "("):
+        while self.token in (".", "(", "!"):
             if self.accept("."):
                 value = self.located(FieldAccess(value, self.name()), start)
                 continue
+            generic_args = tuple(self.generic_list(self.type)) if self.accept("!") else ()
             self.expect("(")
             args = []
             self.newlines()
@@ -264,7 +286,7 @@ class Parser:
                     self.expect(")")
                     break
                 self.newlines()
-            value = self.located(FunctionCall(value, args), start)
+            value = self.located(FunctionCall(value, tuple(args), generic_args), start)
         return value
 
 
