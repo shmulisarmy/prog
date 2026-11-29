@@ -21,4 +21,5 @@ class MemSlot:
 
 
     def __repr__(self) -> str:
-        return f"::{self.memOffset}"
+        from utils.instruction_format import fmt_memslot
+        return fmt_memslot(self)

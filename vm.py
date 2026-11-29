@@ -6,9 +6,12 @@ import operator
 from ast_ import ClassReturn
 from builtInFunctions import BuiltInFunction, builtInFunctions
 from heap import Heap
-from instructions import Allocate, Dup, OffsetPointer, BinaryOperation, CallFunctionWithParamStackSize, DerefInstruction, Instruction, JumpIfZero, LoadMemoryFromSlot, PlaceAbsoluteMemSlotOnStack, PlaceStackMemoryIntoMemslotOnStack, PlaceStackMemoryIntoSlot, PushNumber, ReturnInstruction
-from runtime_data import FunctionInstructionStartLocations, functionInstructions, FunctionStackBumpSize
+from instructions import Allocate, AllocateArray, Dup, OffsetPointer, BinaryOperation, CallFunctionWithParamStackSize, DerefInstruction, Instruction, JumpIfZero, LoadMemoryFromSlot, PlaceAbsoluteMemSlotOnStack, PlaceHolderInstruction, PlaceStackMemoryIntoMemslotOnStack, PlaceStackMemoryIntoSlot, PushNumber, ReturnInstruction
 from runtime_data_types import MemLocationKind, MemSlot
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from linking import LinkedProgram
 
 
 OPERATIONS = {
@@ -35,6 +38,18 @@ class Vm:
     stackframes: list[Stackframe] = field(default_factory=list)
     instructionPtr = 0
     heap: Heap = field(default_factory=Heap)
+    # where each function id starts, and how big its frame is (from the LinkedProgram)
+    startLocations: dict[int, int] = field(default_factory=dict)
+    stackSizes: dict[int, int] = field(default_factory=dict)
+
+    @classmethod
+    def fromProgram(cls, program: "LinkedProgram") -> "Vm":
+        """A VM ready to run a linked program: globals reserved, positioned at the entry point."""
+        vm = cls(program.instructions, startLocations=program.startLocations, stackSizes=program.stackSizes)
+        vm.stack.extend([None] * program.globalsSize)
+        vm.instructionPtr = program.entryPoint
+        return vm
+
     def currentFrame(self):
         return self.stackframes[-1]
 
@@ -43,8 +58,10 @@ class Vm:
             assert self.instructionPtr != None
             instruction = self.instructions[self.instructionPtr]
             self.instructionPtr+=1
-            print(f"{instruction.range}")
+            # print(f"{instruction.range}")
             match instruction:
+                case PlaceHolderInstruction():
+                    pass
                 case PushNumber(value):
                     self.stack.append(value)
                 case ReturnInstruction():
@@ -61,8 +78,8 @@ class Vm:
                 case CallFunctionWithParamStackSize():
                     functionId = self.stack.pop()
                     self.stackframes.append(Stackframe(len(self.stack)-instruction.paramStackSize, self.instructionPtr))
-                    self.instructionPtr = FunctionInstructionStartLocations[functionId]
-                    self.stack.extend([None] * (FunctionStackBumpSize[functionId]-instruction.paramStackSize))
+                    self.instructionPtr = self.startLocations[functionId]
+                    self.stack.extend([None] * (self.stackSizes[functionId]-instruction.paramStackSize))
                 case LoadMemoryFromSlot(slot):
                     match slot.memLocationKind:
                         case MemLocationKind.local_:
@@ -71,7 +88,7 @@ class Vm:
                         case MemLocationKind.global_:
                             self.stack.extend(self.stack[slot.memOffset:slot.memOffset+slot.size])
                         case MemLocationKind.NA:
-                            raise
+                            raise Exception(f"cannot load from a slot with no location kind: {slot}")
                 case DerefInstruction():
                     absoluteMemSlot = self.stack.pop()
                     assert isinstance(absoluteMemSlot, MemSlot), f"its {absoluteMemSlot}"
@@ -93,8 +110,7 @@ class Vm:
                         case MemLocationKind.global_:
                             self.stack.append(MemSlot(memSlot.memOffset, MemLocationKind.AbsoluteStackPosition, memSlot.size))
                         case _:
-                            print(f"{memSlot.memLocationKind =}")
-                            raise
+                            raise Exception(f"we dont handle {memSlot.memLocationKind} yet")
 
                 case JumpIfZero(jumpBy):
                     if self.stack.pop() == 0:
@@ -112,7 +128,7 @@ class Vm:
                             self.stack[start:start + slot.size] = self.stack[source:]
                             del self.stack[source:]
                         case _:
-                            raise f"we dont handle {slot.memLocationKind} yet"
+                            raise Exception(f"we dont handle {slot.memLocationKind} yet")
                 case PlaceStackMemoryIntoMemslotOnStack(size):
                     memslot = self.stack.pop()
                     assert isinstance(memslot, MemSlot)
@@ -145,6 +161,13 @@ class Vm:
                 case Allocate(size):
                     memSlot = self.heap.allocate(size)
                     self.stack.append(memSlot)
+                case AllocateArray(elementSize=elementSize):
+                    elementCount = self.stack.pop()
+                    if type(elementCount) is not int or elementCount <= 0:
+                        raise ValueError(f"malloc needs a positive element count, got {elementCount!r}")
+                    allocation = self.heap.allocate(elementCount * elementSize)
+                    # point at the first element, not the whole allocation
+                    self.stack.append(MemSlot(allocation.memOffset, MemLocationKind.heap, elementSize))
                 case BinaryOperation(op):
 
                     if op not in OPERATIONS:

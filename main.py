@@ -1,118 +1,113 @@
-from current_line import current_line
-from sizeOf import SizeOf
-from dataclasses import fields
-from parent_referencing import setUpParentPositioningWithinFunction
-from ast_ import ClassDef, FunctionDef, Ident, ScopeInfo
-from compilerTools import getTypeSize, getVariable
+from dataclasses import dataclass
+
+from ast_ import ClassDef, FunctionDef, Ident, Program, ScopeInfo, Variable
+from compilerTools import resolveFunctionReferenceToDefinition
 from generate_bytecode import makeFunctionByteCode, makeStatementByteCode
-from instructions import CallFunctionWithParamStackSize, Instruction, PushFunctionDefReference, PushNumber, OffsetOfField
-from more_compiler_tools import assignFieldOffsets
+from instructions import Instruction
+from linking import LinkedProgram, link
+from lowering import CompilerContext, LoweredFunction, LoweredGlobals, lowerGlobals, lowerInstantiation
+from parent_referencing import setUpParentPositioningWithinFunction
 from parser import parse_file
-import runtime_data
-from source_range import Position, Range
 from typeChecker import typeCheckFunction, typeCheckVariable
+from utils.general_purpous import printList
 from vm import Vm
 
 
-program = parse_file("main.code")
+@dataclass
+class CompiledProgram:
+    """Everything each compiler phase produced, so callers (and tests) can look at any stage."""
+    program: Program
+    ctx: CompilerContext
+    functions: list[LoweredFunction]
+    globals_: LoweredGlobals
+    linked: LinkedProgram
 
 
-for symbol in program.symbols:
-    if not isinstance(symbol.defaultValue, ClassDef):
-        continue
-    symbol.defaultValue.parent_positioning = ScopeInfo(program)
-    assignFieldOffsets(symbol.defaultValue)
-
-
-global_instructions: list[Instruction] = []
-for symbol in program.symbols:
-    if isinstance(symbol.defaultValue, FunctionDef):
-        continue
-    if isinstance(symbol.defaultValue, ClassDef):
-        continue
-    typeCheckVariable(symbol, ScopeInfo(program))
-    global_instructions.extend(makeStatementByteCode(symbol, ScopeInfo(program)))
-
-
-for symbol in program.symbols:
-    if not isinstance(symbol.defaultValue, FunctionDef):
-        continue
-    function = symbol.defaultValue
+def stepOneFunctionCompilation(function: FunctionDef, program: Program):
+    """Type-check a function and generate its IR (once per function, shared by every instantiation)."""
+    #for functions defined in the global scope, which for now are all functions
     function.parent_positioning = ScopeInfo(program)
     setUpParentPositioningWithinFunction(function)
     typeCheckFunction(function)
-    assert isinstance(function, FunctionDef)
-    if not symbol.defaultValue.compilerData.irInstructions:
-        symbol.defaultValue.compilerData.irInstructions = makeFunctionByteCode(function, ScopeInfo(program), isFromConstructor=function.isConstructor)
-
-for function in runtime_data.FunctionDefinitionsToTurnIntoInstructions:
-    function.parent_positioning = ScopeInfo(program)
-    setUpParentPositioningWithinFunction(function)
-    typeCheckFunction(function)
-    assert isinstance(function, FunctionDef)
-    if not function.compilerData.irInstructions:
+    if function.compilerData.irInstructions is None:
         function.compilerData.irInstructions = makeFunctionByteCode(function, ScopeInfo(program), isFromConstructor=function.isConstructor)
-    
 
 
-for function in runtime_data.FunctionDefinitionsToTurnIntoInstructions:
-    for instanciation, _ in function.instanciations.items():
-        assert len(instanciation) == len(function.genericParams) 
-        type_map = {}
-        for genericArg, genericParam in zip(instanciation, function.genericParams):
-            type_map[genericParam] = genericArg
-        function.type_map = type_map
+def compileProgram(program: Program) -> CompiledProgram:
+    programScope = ScopeInfo(program)
+    ctx = CompilerContext()
 
-        if function.instanciations[instanciation] == None:
-            function.instanciations[instanciation] = runtime_data.functionIds
-            runtime_data.functionIds+=1
-        runtime_data.FunctionInstructionStartLocations[function.instanciations[instanciation]] = len(runtime_data.functionInstructions)
+    # Classes: no layout pass. Field offsets and sizes depend on type arguments, so they're
+    # worked out per concrete class type when lowering needs them (fieldOffset, getTypeSize).
+    for symbol in program.symbols:
+        if isinstance(symbol.defaultValue, ClassDef):
+            symbol.defaultValue.parent_positioning = programScope
 
+    # Globals: type-check and generate IR for each global variable's initializer
+    globalVariables: list[Variable] = [symbol for symbol in program.symbols
+                                       if not isinstance(symbol.defaultValue, (FunctionDef, ClassDef))]
+    globalsIR: list[Instruction] = []
+    for var_ in globalVariables:
+        typeCheckVariable(var_, programScope)
+        globalsIR.extend(makeStatementByteCode(var_, programScope))
 
-        for instruction in enumerate(function.compilerData.irInstructions):
-            for f in fields(instruction):
-                if isinstance(getattr(instruction, f.name), SizeOf):
-                    so: SizeOf = getattr(instruction, f.name)
-                    setattr(instruction, f.name, getTypeSize(so.type_, ScopeInfo(program)))
-                if isinstance(getattr(instruction, f.name), OffsetOfField):
-                    so: OffsetOfField = getattr(instruction, f.name)
-                    field = so.cls.getField(so.field)
-                    setattr(instruction, f.name, field.compileTimeInfo_memSlot.memOffset)
-            if isinstance(instruction, PushFunctionDefReference):
-                instruction = PushNumber(instruction.function.compilerData.functionRuntimeId, range=instruction.range, created_at=instruction.created_at)
-            
-            runtime_data.functionInstructions.append(instruction)
-        raise
-        runtime_data.FunctionStackBumpSize[function.compilerData.functionRuntimeId] = function.compilerData.memSlotUpto
-        
+    # Functions: type-check and generate IR, once per function
+    for symbol in program.symbols:
+        if isinstance(symbol.defaultValue, FunctionDef):
+            stepOneFunctionCompilation(symbol.defaultValue, program)
 
+    # Lowering. Globals first: their initializers may call functions, which queues those instantiations.
+    globals_ = lowerGlobals(globalVariables, globalsIR, programScope, ctx)
+    mainId = ctx.functionIdFor(("main", ()))
+    functions: list[LoweredFunction] = []
+    while ctx.pending:   # lowering a function can queue its callees, so keep going until nothing is pending
+        key = ctx.pending.pop(0)
+        functionName, _ = key
+        function, _ = resolveFunctionReferenceToDefinition(Ident(functionName), programScope)
+        if function.compilerData.irInstructions is None:
+            stepOneFunctionCompilation(function, program)   # e.g. a class constructor, built on first call
+        functions.append(lowerInstantiation(function, key, ctx))
 
-
-
-for instructionIndex, instruction in enumerate(runtime_data.functionInstructions):
-    if isinstance(instruction, PushFunctionDefReference):
-        functionId = instruction.function.instanciations[instanciation]
-        runtime_data.functionInstructions[instructionIndex] = PushNumber(functionId, range=instruction.range, created_at=instruction.created_at)
+    return CompiledProgram(program, ctx, functions, globals_, link(functions, globals_, mainId))
 
 
+def printLowered(compiled: CompiledProgram) -> None:
+    """The compiled program, one block per concrete function."""
+    for fn in compiled.functions:
+        name, instanciation = fn.key
+        generics = f"![{', '.join(map(str, instanciation))}]" if instanciation else ""
+        printList(fn.instructions, f"── {name}{generics}  id={fn.functionId}  stack={fn.stackSize}")
+    printList(compiled.globals_.instructions, f"── globals  size={compiled.globals_.size}")
 
 
-        
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+    import os
+
+    parser = argparse.ArgumentParser(prog="pineapple", description="Compile and run a .code program.")
+    parser.add_argument("file", nargs="?", default="main.code",
+                        help="source file to run (default: ./main.code)")
+    parser.add_argument("--dump", action="store_true",
+                        help="print the compiled bytecode before running")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {_version()}")
+    args = parser.parse_args(argv)
+
+    if not os.path.isfile(args.file):
+        parser.error(f"no such file: {args.file}")
+    compiled = compileProgram(parse_file(args.file))
+    if args.dump:
+        printLowered(compiled)
+    Vm.fromProgram(compiled.linked).execute()
+    return 0
 
 
-main_function_symbol, _ = getVariable(Ident("main"), ScopeInfo(program))
-main_function = main_function_symbol.defaultValue
-assert isinstance(main_function, FunctionDef)
+def _version() -> str:
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        return version("pineapple")
+    except PackageNotFoundError:
+        return "dev"
 
 
-all_instructions = runtime_data.functionInstructions+global_instructions
-
-
-
-start_ = Range(start=Position("start_.code", 0, 0), end=Position("start_.code", 0, 0))
-vm = Vm(all_instructions)
-vm.instructions.append(PushNumber(main_function.compilerData.functionRuntimeId, range=start_, created_at=current_line()))
-vm.instructions.append(CallFunctionWithParamStackSize(0, range=start_, created_at=current_line()))
-vm.stack.extend([None] * runtime_data.globalMemBumpSlot)
-vm.instructionPtr = len(runtime_data.functionInstructions)
-vm.execute()
+if __name__ == "__main__":
+    raise SystemExit(main())

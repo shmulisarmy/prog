@@ -5,6 +5,10 @@ from runtime_types import dataclass
 
 @dataclass
 class ClassReturn:
-    range: Range = field(kw_only=True, compare=False)
+    range: Range|None = field(kw_only=True, compare=False)
     created_at: str = field(kw_only=True, compare=False)
     pass
+
+    def __repr__(self) -> str:
+        from utils.instruction_format import fmt_instruction, CONTROL
+        return fmt_instruction(self, CONTROL)

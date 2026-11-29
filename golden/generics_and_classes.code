@@ -1,0 +1,44 @@
+void void
+
+
+
+
+Person class[Person] = class{
+    id int
+    brotherId int
+    age int
+}
+
+add function[int, int, int] = function(a int, b int) int {
+    :printEntireStack
+    return a + b
+}
+
+
+addGeneric![Type] function[Type, Type, Type] = function(a Type, b Type) Type {
+    :printEntireStack
+    return a + b
+}
+
+
+addGenericWrapper![WrapperType] function[WrapperType, WrapperType, WrapperType] = function(a WrapperType, b WrapperType) WrapperType {
+    :printEntireStack
+    heyYo WrapperType = addGeneric![WrapperType](a, a)
+    return a + b
+}
+
+
+main function[void] = function() void {
+    yep int = addGeneric![int](1, 2)
+    yeper int = addGenericWrapper![int](1, 2)
+    :printEntireStack
+    a int = 1
+    a = add(10, 20)
+    :printEntireStack
+    b int = a + 1
+    :printEntireStack
+    person class[Person] = Person(1, 67, 23)
+    a = person.age
+    :printEntireStack
+    return void
+}

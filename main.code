@@ -1,60 +1,57 @@
 void void
-i int = 10000001
-person class[Person] = Person(2, 202)
-i2 int = 10000001
-i3 int = 10000001
 
 
 
 
 Person class[Person] = class{
     id int
+    brotherId int
     age int
 }
 
+add function[int, int, int] = function(a int, b int) int {
+    :printEntireStack
+    return a + b
+}
 
 
+addGeneric![Type] function[Type, Type, Type] = function(a Type, b Type) Type {
+    :printEntireStack
+    return a + b
+}
 
-getPerson function[class[Person]] = function() class[Person]{
-    return Person(2, 23)
+
+addGenericWrapper![WrapperType] function[WrapperType, WrapperType, WrapperType] = function(a WrapperType, b WrapperType, box class[Box[WrapperType]]) WrapperType {
+    :printEntireStack
+    box2 class[Box[WrapperType]] = box
+    heyYo WrapperType = addGeneric![WrapperType](a, a)
+    return a + b
 }
 
 
 
-add function[int, int] = function(a int, b int) int {
-    return a+b
 
-}
-fib function[int, int] = function(n int) int {
-    if (n < 3){
-        return n
-    }
-    return fib(n-1) + fib(n-2)
-}
 
-add1 function[int, void] = function(a int) void {
-    return void
+Box![Item] class[Box[Item]] = class{
+    item1 Item
+    item2 Item
 }
 
 
 main function[void] = function() void {
+    yep int = addGeneric![int](1, 2)
+    yeper int = addGenericWrapper![int](1, 2, Box![int](1, 2))
+    box1 class[Box[int]] = Box![int](1, 1)
+    person class[Person] = Person(1, 67, 23)
+    box2 class[Box[class[Person]]] = Box![class[Person]](person, person)
+    box2.item2 = Person(1, 2, 3)
     :printEntireStack
-    z pointer[int] = new 1
-    z = new 1
-    z = new 1
-    z = new 1
-    z = new 1
-    z = new 1000
-    i10 int = *z
+    a int = 1
+    a = add(10, 20)
     :printEntireStack
-    *z = 2
-    i10 = *z
+    b int = a + 1
     :printEntireStack
-    person class[Person] = Person(1, 23)
-    personPointer pointer[class[Person]] = &person
-    person2Pointer pointer[pointer[class[Person]]] = &personPointer
-    personPointer.age = 203
+    a = person.age
     :printEntireStack
-    a int = 10
     return void
 }

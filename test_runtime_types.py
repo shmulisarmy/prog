@@ -74,7 +74,7 @@ class RuntimeTypesTest(unittest.TestCase):
         self.assertEqual(FrozenBatch(amounts=[1]).amounts, [1])
         with self.assertRaises(TypeCheckError):
             FrozenBatch(amounts=[1, 'hey'])
-        self.assertIsNone(ClassDef([]).compilerData)
+        self.assertIsNone(ClassDef([]).constructor)
         self.assertEqual(Vm([]).instructionPtr, 0)
         self.assertEqual(Vm([JumpIfZero(2, **DEBUG_LOCATION)]).instructionPtr, 0)
 

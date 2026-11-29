@@ -1,10 +1,10 @@
 from current_line import current_line
 from copy import deepcopy
 from os import name
-from typing import Generator
+from dataclasses import replace
+from typing import Generator, Iterable
 
 from typeguard import typechecked as typecheck
-from runtime_data import FunctionDefinitionsToTurnIntoInstructions
 import utils
 
 from ast_ import (
@@ -28,6 +28,7 @@ from ast_ import (
     Type,
     Variable,
 )
+from utils.general_purpous import cyan
 
 
 @typecheck
@@ -50,21 +51,56 @@ def getVariable(ident: Ident, scopeInfo: ScopeInfo|None) -> tuple[Variable, Scop
                     case Variable(name):
                         if name == ident.name:
                             return (stmt, scopeInfo)
-            raise NameError(f"Unknown variable {utils.cyan(ident.name)}")
+            raise NameError(f"Unknown variable {cyan(ident.name)}")
     return getVariable(ident, scopeInfo.scope.parent_positioning)
 
 
 
 @typecheck
-def getClass(name: str, scopeInfo: ScopeInfo) -> tuple[ClassDef, ScopeInfo]:
-    clsVar, clsVarsScopeInfo = getVariable(Ident(name), scopeInfo)
-    assert isinstance(clsVar.defaultValue, ClassDef)
-    return clsVar.defaultValue, clsVarsScopeInfo 
+def getClass(clsInnerType: Type, scopeInfo: ScopeInfo) -> tuple[ClassDef, ScopeInfo]:
+    """Look up a class with its type arguments applied, e.g. Box[int] -> Box with `item Item` as `item int`.
+
+    Like substituting a function's header at a call site: the field types come back in the terms of
+    the type arguments as written where the class is used. Those may be the user's own generic names
+    (Box[T] inside a generic function); lowering's concretize step makes them concrete later.
+    """
+    clsVar, clsVarsScopeInfo = getVariable(Ident(clsInnerType.name), scopeInfo)
+    cls = clsVar.defaultValue
+    assert isinstance(cls, ClassDef), f"{cyan(clsInnerType.name)} is not a class"
+    assert len(cls.genericParams) == len(clsInnerType.subtypes), (
+        f"Class {cyan(clsInnerType.name)}: expected {len(cls.genericParams)} type arguments "
+        f"({', '.join(cls.genericParams) or 'none'}), got {len(clsInnerType.subtypes)}"
+    )
+    if not cls.genericParams:
+        return cls, clsVarsScopeInfo
+    typeMap = makeTypeMap(clsInnerType.subtypes, cls.genericParams)
+    # replace() makes shallow copies: only the fields are new. A deepcopy here would also copy
+    # cls.parent_positioning, i.e. the whole program.
+    instantiated = replace(cls, fields=[replace(f, type_=substituteGenericTypes(f.type_, typeMap)) for f in cls.fields])
+    return instantiated, clsVarsScopeInfo
+
+
+@typecheck
+def fieldOffset(clsInnerType: Type, fieldName: str, scopeInfo: ScopeInfo) -> int:
+    """Offset of a field inside a concrete class instance: the total size of the fields before it.
+
+    Worked out per concrete class type (Box[int] and Box[class[Person]] differ), never stored on the
+    shared ClassDef. Only call it with concrete types, i.e. after lowering's concretize step.
+    """
+    cls, clsScope = getClass(clsInnerType, scopeInfo)
+    offset = 0
+    for field in cls.fields:
+        if field.name == fieldName:
+            return offset
+        offset += getTypeSize(field.type_, clsScope)
+    raise NameError(f"Class {cyan(clsInnerType.name)} has no field {cyan(fieldName)}")
 
 
 @typecheck
 def getExpressionSize(expression: Expression, scopeInfo: ScopeInfo):
     return getTypeSize(getExpressionType(expression, scopeInfo), scopeInfo)
+
+
 @typecheck
 def getTypeSize(type: Type, scopeInfo: ScopeInfo):
     match type:
@@ -77,20 +113,42 @@ def getTypeSize(type: Type, scopeInfo: ScopeInfo):
         case Type("function", subtypes):
             return sum(map(lambda type_: getTypeSize(type_, scopeInfo), subtypes[:-1]))
         case Type("class", subtypes):
-            clsVar, clsesScope = getVariable(Ident(type.subtypes[0].name ), scopeInfo)
-            cls = clsVar.defaultValue
-            assert isinstance(cls, ClassDef)
+            cls, clsesScope = getClass(type.subtypes[0], scopeInfo)
             total = 0
             for field in cls.fields:
                 total+=getTypeSize(field.type_, clsesScope)
             return total
         case _:
+            # Generic names never reach here: lowering's concretize step replaces them with concrete
+            # types first. So anything left is a type we don't know how to size.
             raise TypeError(f"Cannot determine storage size for type {type}")
 
-@typecheck
-def isPointingToClass(functionReference: Expression, scopeInfo: ScopeInfo):
-    var_, scopeInfo = getVariable(functionReference, scopeInfo)
-    return var_.type_.name == "class"
+def substituteGenericTypes(type: Type, typeMap: dict[str, Type]) -> Type:
+    """Replace generic parameter names with their arguments, at any nesting depth: pointer[T] -> pointer[int]."""
+    if type.name in typeMap:
+        return typeMap[type.name]
+    return Type(type.name, [substituteGenericTypes(subtype, typeMap) for subtype in type.subtypes], range=type.range)
+
+
+
+
+def makeTypeMap(instanciation: Iterable[Type], genericParams: Iterable[str]):
+    type_map = {}
+    for genericArg, genericParam in zip(instanciation, genericParams):
+        type_map[genericParam] = genericArg
+    return type_map
+
+
+def makeCallTypeMap(functionDef: FunctionDef, call: FunctionCall) -> dict[str, Type]:
+    """Map the function's generic parameter names to this call's generic arguments (empty if not generic)."""
+    assert len(call.genericArgs) == len(functionDef.genericParams), (
+        f"Function {cyan(call.functionReference.name)}: expected "
+        f"{len(functionDef.genericParams)} generic arguments ({', '.join(functionDef.genericParams) or 'none'}), "
+        f"got {len(call.genericArgs)}"
+    )
+    return dict(zip(functionDef.genericParams, call.genericArgs))
+
+
 @typecheck
 def getExpressionType(expression: Expression, scopeInfo: ScopeInfo) -> Type:
     match expression:
@@ -122,10 +180,10 @@ def getExpressionType(expression: Expression, scopeInfo: ScopeInfo) -> Type:
             type_ = getExpressionType(expression.object, scopeInfo)
             if type_.name == "pointer":
                 assert type_.subtypes[0].name == "class"
-                cls, _ = getClass(type_.subtypes[0].subtypes[0].name, scopeInfo)
+                cls, _ = getClass(type_.subtypes[0].subtypes[0], scopeInfo)
             else:
                 assert type_.name == "class"
-                cls, _ = getClass(type_.subtypes[0].name, scopeInfo)
+                cls, _ = getClass(type_.subtypes[0], scopeInfo)
             assert isinstance(cls, ClassDef), f"{cls} is not ClassDef"
             field = cls.getField(expression.fieldName)
             return field.type_
@@ -136,13 +194,9 @@ def getExpressionType(expression: Expression, scopeInfo: ScopeInfo) -> Type:
         case FunctionDef():
             return Type("function", list(map(lambda param: param.type_ , (expression.params)))+[expression.ReturnType])
         case FunctionCall():
-            if isPointingToClass(expression.functionReference, scopeInfo):
-                var_, scopeInfo = getVariable(expression.functionReference, scopeInfo)
-                return Type("class", [Type(var_.name)])
-                # cls = var_.defaultValue
-
+            # a class's constructor is a (possibly generic) FunctionDef too, so this covers Box![int](...)
             functionDef, _ = resolveFunctionReferenceToDefinition(expression.functionReference, scopeInfo)
-            return functionDef.ReturnType
+            return substituteGenericTypes(functionDef.ReturnType, makeCallTypeMap(functionDef, expression))
 
         case _:
             raise TypeError(f"Cannot determine type of expression {expression!r}")
@@ -161,6 +215,7 @@ def iterReturnStmts(block: Block) -> Generator[tuple[ReturnStmt, ScopeInfo]]:
 
 
 #####
+@typecheck
 def resolveFunctionReferenceToDefinition(functionReference: Expression, scopeInfo: ScopeInfo) -> tuple[FunctionDef, ScopeInfo]:
     assert isinstance(functionReference, Ident), (
         f"Function call requires a named function, got {functionReference!r}"
@@ -175,10 +230,15 @@ def resolveFunctionReferenceToDefinition(functionReference: Expression, scopeInf
     )
     if isinstance(var_.defaultValue, ClassDef):
         cls = var_.defaultValue
-        functionDef = FunctionDef(params=deepcopy(cls.fields), ReturnType=Type("class", [Type(var_.name)]), body=Block([
-            ClassReturn(range=functionReference.range, created_at=current_line())
-        ]), parent_positioning=cls.parent_positioning, isConstructor=True)
-        FunctionDefinitionsToTurnIntoInstructions.append(functionDef)
+        if cls.constructor is None:
+            # Built once and reused, so its IR is generated once like any other function's.
+            # A generic class's constructor is a generic function: Box![Item] gets
+            # function(item1 Item, item2 Item) class[Box[Item]], instantiated like any other.
+            selfType = Type("class", [Type(var_.name, [Type(param) for param in cls.genericParams])])
+            cls.constructor = FunctionDef(params=deepcopy(cls.fields), ReturnType=selfType, body=Block([
+                ClassReturn(range=cls.range, created_at=current_line())
+            ]), parent_positioning=cls.parent_positioning, isConstructor=True, genericParams=list(cls.genericParams))
+        functionDef = cls.constructor
     else:
         functionDef = var_.defaultValue
     assert isinstance(functionDef, FunctionDef), (

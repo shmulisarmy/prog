@@ -1,0 +1,28 @@
+void void
+
+Person class[Person] = class{
+    id int
+    age int
+}
+
+List![T] class[List[T]] = class{
+    length int
+    cap int
+    mem pointer[T]
+}
+
+malloc![T] function[int, pointer[T]] = function(elementCount int) pointer[T] {
+    :intrinsic_malloc
+}
+
+main function[void] = function() void {
+    list class[List[int]] = List![int](0, 10, malloc![int](10))
+    *list.mem = 42
+    first int = *list.mem
+    people pointer[class[Person]] = malloc![class[Person]](30)
+    *people = Person(1, 99)
+    p class[Person] = *people
+    :printEntireStack
+    :printEntireHeapMemory
+    return void
+}

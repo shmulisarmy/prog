@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pineapple"
+version = "0.1.0"
+description = "A small compiled language with generics, classes and a bytecode VM"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = ["typeguard>=4.6"]
+
+[project.scripts]
+pineapple = "main:main"
+
+[tool.setuptools]
+# Flat layout: the compiler's modules live at the repo root. Tests and scratch files are left out.
+py-modules = [
+    "ast_",
+    "builtInFunctions",
+    "classReturn",
+    "compilerTools",
+    "current_line",
+    "generate_bytecode",
+    "heap",
+    "instructions",
+    "linking",
+    "lowering",
+    "main",
+    "parent_referencing",
+    "parser",
+    "runtime_data_types",
+    "runtime_types",
+    "sizeOf",
+    "source_range",
+    "typeChecker",
+    "vm",
+]
+packages = ["utils"]
