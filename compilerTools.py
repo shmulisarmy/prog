@@ -4,7 +4,6 @@ from os import name
 from typing import Generator, Iterable
 
 from typeguard import typechecked as typecheck
-from runtime_data import FunctionInstanciationsToTurnIntoInstructions
 import utils
 
 from ast_ import (
@@ -69,15 +68,6 @@ def getExpressionSize(expression: Expression, scopeInfo: ScopeInfo):
 
 
 @typecheck
-def GetThingThatTypeAliasesTo(type: Type, scopeInfo: ScopeInfo) -> tuple[Type, ScopeInfo]:
-    print(f"{type = }")
-    current = scopeInfo
-    while isinstance(current.scope, Block):
-        current = current.scope.parent_positioning
-    assert isinstance(current.scope, FunctionDef), f"{current.scope = }"
-    return current.scope.type_map[type.name], current
-
-@typecheck
 def getTypeSize(type: Type, scopeInfo: ScopeInfo):
     match type:
         case Type("void"):
@@ -95,9 +85,8 @@ def getTypeSize(type: Type, scopeInfo: ScopeInfo):
                 total+=getTypeSize(field.type_, clsesScope)
             return total
         case _:
-            # must to a generic arg
-            newType, aliasedToScope = GetThingThatTypeAliasesTo(type, scopeInfo)
-            return getTypeSize(newType, aliasedToScope)
+            # Generic names never reach here: lowering's concretize step replaces them with concrete
+            # types first. So anything left is a type we don't know how to size.
             raise TypeError(f"Cannot determine storage size for type {type}")
 
 def substituteGenericTypes(type: Type, typeMap: dict[str, Type]) -> Type:

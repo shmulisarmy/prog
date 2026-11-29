@@ -6,9 +6,12 @@ import operator
 from ast_ import ClassReturn
 from builtInFunctions import BuiltInFunction, builtInFunctions
 from heap import Heap
-from instructions import Allocate, Dup, NonExecutableVariableInformation, OffsetPointer, BinaryOperation, CallFunctionWithParamStackSize, DerefInstruction, Instruction, JumpIfZero, LoadMemoryFromSlot, PlaceAbsoluteMemSlotOnStack, PlaceHolderInstruction, PlaceStackMemoryIntoMemslotOnStack, PlaceStackMemoryIntoSlot, PushNumber, ReturnInstruction
-from runtime_data import FunctionInstructionStartLocations, functionInstructions, FunctionStackBumpSize
+from instructions import Allocate, Dup, OffsetPointer, BinaryOperation, CallFunctionWithParamStackSize, DerefInstruction, Instruction, JumpIfZero, LoadMemoryFromSlot, PlaceAbsoluteMemSlotOnStack, PlaceHolderInstruction, PlaceStackMemoryIntoMemslotOnStack, PlaceStackMemoryIntoSlot, PushNumber, ReturnInstruction
 from runtime_data_types import MemLocationKind, MemSlot
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from linking import LinkedProgram
 
 
 OPERATIONS = {
@@ -35,6 +38,18 @@ class Vm:
     stackframes: list[Stackframe] = field(default_factory=list)
     instructionPtr = 0
     heap: Heap = field(default_factory=Heap)
+    # where each function id starts, and how big its frame is (from the LinkedProgram)
+    startLocations: dict[int, int] = field(default_factory=dict)
+    stackSizes: dict[int, int] = field(default_factory=dict)
+
+    @classmethod
+    def fromProgram(cls, program: "LinkedProgram") -> "Vm":
+        """A VM ready to run a linked program: globals reserved, positioned at the entry point."""
+        vm = cls(program.instructions, startLocations=program.startLocations, stackSizes=program.stackSizes)
+        vm.stack.extend([None] * program.globalsSize)
+        vm.instructionPtr = program.entryPoint
+        return vm
+
     def currentFrame(self):
         return self.stackframes[-1]
 
@@ -47,8 +62,6 @@ class Vm:
             match instruction:
                 case PlaceHolderInstruction():
                     pass
-                case NonExecutableVariableInformation():
-                    pass #its just information, really i have to put more work into making sure that these get replaced with PlaceHolderInstruction
                 case PushNumber(value):
                     self.stack.append(value)
                 case ReturnInstruction():
@@ -65,8 +78,8 @@ class Vm:
                 case CallFunctionWithParamStackSize():
                     functionId = self.stack.pop()
                     self.stackframes.append(Stackframe(len(self.stack)-instruction.paramStackSize, self.instructionPtr))
-                    self.instructionPtr = FunctionInstructionStartLocations[functionId]
-                    self.stack.extend([None] * (FunctionStackBumpSize[functionId]-instruction.paramStackSize))
+                    self.instructionPtr = self.startLocations[functionId]
+                    self.stack.extend([None] * (self.stackSizes[functionId]-instruction.paramStackSize))
                 case LoadMemoryFromSlot(slot):
                     match slot.memLocationKind:
                         case MemLocationKind.local_:

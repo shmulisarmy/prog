@@ -150,7 +150,6 @@ class FunctionDef(Node):
     parent_positioning: 'ScopeInfo|None' = None
     compilerData: CompilerData = field(default_factory=lambda:CompilerData())
     genericParams: list[str] = field(default_factory=list)
-    type_map: dict[str, Type]|None = None
     isConstructor: bool = False
     LocalVariableIdUpTo: int = 1
     

@@ -7,7 +7,6 @@ from ast_ import Assignment, Block, ClassDef, ClassReturn, Deref, Expression, Fi
 from builtInFunctions import BuiltInFunction
 from compilerTools import getClass, getExpressionType, getVariable, makeTypeMap, resolveFunctionReferenceToDefinition, substituteGenericTypes
 from instructions import Allocate, MemSlotOf, NonExecutableVariableInformation, OffsetPointer, BinaryOperation, CallFunctionWithParamStackSize, DerefInstruction, Instruction, JumpIfZero, PlaceAbsoluteMemSlotOnStack, PlaceHolderInstruction, PlaceStackMemoryIntoMemslotOnStack, PlaceStackMemoryIntoSlot, PushFunctionDefReference, PushNumber, ReturnInstruction, OffsetOfField
-import runtime_data
 from runtime_data_types import MemLocationKind, MemSlot
 
 
